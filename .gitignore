@@ -1,0 +1,30 @@
+
+# Java / Spring Boot
+target/
+**/target/
+*.class
+
+# React / Node
+node_modules/
+**/node_modules/
+build/
+**/build/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# IDE files
+.idea/
+.vscode/
+*.iml
+
+# Logs
+*.log
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
+**/src/main/resources/application.properties
