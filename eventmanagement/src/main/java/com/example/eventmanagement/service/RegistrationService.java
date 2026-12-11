@@ -1,14 +1,12 @@
-
 package com.example.eventmanagement.service;
 
-import com.example.eventmanagement.entity.Registration;
+import com.example.eventmanagement.dto.UserRegistrationResponse;
 import com.example.eventmanagement.entity.Event;
+import com.example.eventmanagement.entity.Registration;
 import com.example.eventmanagement.entity.User;
-
+import com.example.eventmanagement.repository.EventRepository;
 import com.example.eventmanagement.repository.RegistrationRepository;
 import com.example.eventmanagement.repository.UserRepository;
-import com.example.eventmanagement.repository.EventRepository;
-
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -33,6 +31,9 @@ public class RegistrationService {
 
     // Register User for Event
     public Registration registerUser(Registration registration) {
+        if (registration == null || registration.getUserId() == null || registration.getEventId() == null) {
+            throw new IllegalArgumentException("User ID and Event ID are required");
+        }
 
         Long userId = registration.getUserId();
         Long eventId = registration.getEventId();
@@ -43,44 +44,27 @@ public class RegistrationService {
         Event event = eventRepository.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event not found"));
 
-        List<Registration> registrations = registrationRepository.findAll();
-
         // Check duplicate registration
-        for (Registration r : registrations) {
-
-            if (r.getUserId().equals(userId)
-                    && r.getEventId().equals(eventId)
-                    && "ACTIVE".equals(r.getStatus())) {
-
-                throw new IllegalArgumentException(
-                        "User already registered for this event");
-            }
+        if (registrationRepository.existsByUserIdAndEventIdAndStatus(userId, eventId, "ACTIVE")) {
+            throw new IllegalArgumentException("User already registered for this event");
         }
 
         // Check event capacity
-        int registeredCount = 0;
-
-        for (Registration r : registrations) {
-
-            if (r.getEventId().equals(eventId)
-                    && "ACTIVE".equals(r.getStatus())) {
-
-                registeredCount++;
-            }
-        }
-
+        long registeredCount = registrationRepository.countByEventIdAndStatus(eventId, "ACTIVE");
         if (registeredCount >= event.getCapacity()) {
             throw new IllegalArgumentException("Event is full");
         }
 
-        registration.setStatus("ACTIVE");
+        Registration newRegistration = new Registration();
+        newRegistration.setUserId(userId);
+        newRegistration.setEventId(eventId);
+        newRegistration.setStatus("ACTIVE");
 
-        return registrationRepository.save(registration);
+        return registrationRepository.save(newRegistration);
     }
 
     // Cancel Registration
     public Registration cancelRegistration(Long id) {
-
         Registration registration = registrationRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Registration not found"));
 
@@ -95,24 +79,49 @@ public class RegistrationService {
 
     // Get Event Participants
     public List<User> getEventParticipants(Long eventId) {
-
         eventRepository.findById(eventId)
                 .orElseThrow(() -> new IllegalArgumentException("Event not found"));
 
-        List<Registration> registrations = registrationRepository.findAll();
+        List<Registration> activeRegistrations =
+                registrationRepository.findByEventIdAndStatus(eventId, "ACTIVE");
 
         List<User> participants = new ArrayList<>();
 
-        for (Registration r : registrations) {
-
-            if (r.getEventId().equals(eventId)
-                    && "ACTIVE".equals(r.getStatus())) {
-
+        for (Registration r : activeRegistrations) {
+            if (r.getUserId() != null) {
                 userRepository.findById(r.getUserId())
                         .ifPresent(participants::add);
             }
         }
 
         return participants;
+    }
+
+    // Get Registrations for a Specific User
+    public List<UserRegistrationResponse> getUserRegistrations(Long userId) {
+        userRepository.findById(userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+
+        List<Registration> registrations = registrationRepository.findByUserIdOrderByIdDesc(userId);
+        List<UserRegistrationResponse> responses = new ArrayList<>();
+
+        for (Registration reg : registrations) {
+            Event event = reg.getEventId() != null
+                    ? eventRepository.findById(reg.getEventId()).orElse(null)
+                    : null;
+
+            responses.add(new UserRegistrationResponse(
+                    reg.getId(),
+                    reg.getUserId(),
+                    reg.getEventId(),
+                    reg.getStatus(),
+                    event != null ? event.getEventName() : "Event removed",
+                    event != null ? event.getDescription() : "",
+                    event != null ? event.getEventDate() : null,
+                    event != null ? event.getCapacity() : 0
+            ));
+        }
+
+        return responses;
     }
 }

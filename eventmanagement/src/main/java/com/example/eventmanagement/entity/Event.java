@@ -3,6 +3,7 @@ package com.example.eventmanagement.entity;
 
 import jakarta.persistence.*;
 import lombok.Data;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.LocalDate;
 
 @Entity
@@ -16,9 +17,14 @@ public class Event {
 
     private String eventName;
 
+    @Column(length = 2000)
     private String description;
 
     private LocalDate eventDate;
 
     private int capacity;
+
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private int registeredCount;
 }

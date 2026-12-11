@@ -15,6 +15,17 @@ build/
 .env.*
 !.env.example
 
+# Python / RAG service
+__pycache__/
+**/__pycache__/
+*.py[cod]
+venv/
+**/venv/
+.venv/
+**/.venv/
+rag-service/event_management_db/
+rag-service/documents/*.pdf
+
 # IDE files
 .idea/
 .vscode/

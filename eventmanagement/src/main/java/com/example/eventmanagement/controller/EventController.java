@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/events")
@@ -54,9 +55,9 @@ public class EventController {
 
     // Delete Event
     @DeleteMapping("/{id}")
-    public String deleteEvent(@PathVariable Long id) {
+    public ResponseEntity<Map<String, String>> deleteEvent(@PathVariable Long id) {
         eventService.deleteEvent(id);
-        return "Event deleted successfully";
+        return ResponseEntity.ok(Map.of("message", "Event deleted successfully"));
     }
 
     // Get Event Participants
@@ -72,7 +73,7 @@ public class EventController {
         } catch (IllegalArgumentException e) {
 
             return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                    .body(e.getMessage());
+                    .body(Map.of("message", e.getMessage()));
         }
     }
 }

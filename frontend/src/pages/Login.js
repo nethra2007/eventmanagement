@@ -1,66 +1,84 @@
-
 import React, { useState } from 'react';
-import api from '../services/api';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import api, { extractErrorMessage, getStoredUser } from '../services/api';
 
 export default function Login() {
-
-    const [email, setEmail] = useState("");
-    const [password, setPass] = useState("");
+    const existingUser = getStoredUser();
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState('');
+    const [loading, setLoading] = useState(false);
 
     const navigate = useNavigate();
 
-    const handleSubmit = (e) => {
+    if (existingUser) {
+        return <Navigate to="/dashboard" replace />;
+    }
+
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        setError('');
+        setLoading(true);
 
-        api.post('/auth/login', { email, password })
-            .then(res => {
-                alert("Login Successfully");
-
-                localStorage.setItem(
-                    "user",
-                    JSON.stringify(res.data)
-                );
-
-                navigate('/dashboard');
-            })
-            .catch(err => {
-                alert(err.response?.data?.message || "Login failed");
+        try {
+            const res = await api.post('/auth/login', {
+                email: email.trim(),
+                password,
             });
+            localStorage.setItem('user', JSON.stringify(res.data));
+            navigate('/dashboard');
+        } catch (err) {
+            setError(extractErrorMessage(err, 'Login failed. Please check your credentials.'));
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
-        <div>
-            <h2>Login</h2>
+        <div className="auth-page">
+            <div className="auth-card card">
+                <div className="auth-header">
+                    <span className="brand-mark brand-mark-lg" aria-hidden="true">EM</span>
+                    <h1>Welcome Back</h1>
+                    <p>Sign in to manage events, registrations, and ask the AI Event Assistant.</p>
+                </div>
 
-            <form onSubmit={handleSubmit}>
+                {error && <div className="alert alert-error">{error}</div>}
 
-                <label>Email:</label><br />
-                <input
-                    type="email"
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                />
+                <form onSubmit={handleSubmit} className="form-stack">
+                    <div className="form-group">
+                        <label htmlFor="login-email">Email Address</label>
+                        <input
+                            id="login-email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            required
+                        />
+                    </div>
 
-                <br />
+                    <div className="form-group">
+                        <label htmlFor="login-password">Password</label>
+                        <input
+                            id="login-password"
+                            type="password"
+                            placeholder="Enter your password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            required
+                        />
+                    </div>
 
-                <label>Password:</label><br />
-                <input
-                    type="password"
-                    onChange={(e) => setPass(e.target.value)}
-                    required
-                />
+                    <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+                        {loading ? 'Signing in...' : 'Sign In'}
+                    </button>
+                </form>
 
-                <br />
-
-                <button type="submit">Login</button>
-
-            </form>
-
-            <p>
-                Don't have an account?
-                <Link to="/signup"> Sign Up</Link>
-            </p>
+                <p className="auth-footer">
+                    Don&apos;t have an account? <Link to="/signup">Create an account</Link>
+                </p>
+            </div>
         </div>
     );
 }

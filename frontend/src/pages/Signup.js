@@ -1,70 +1,109 @@
-
 import React, { useState } from 'react';
-import api from '../services/api';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useNavigate } from 'react-router-dom';
+import api, { extractErrorMessage, getStoredUser } from '../services/api';
 
 export default function Signup() {
-
-    const [name, setName] = useState("");
-    const [email, setEmail] = useState("");
-    const [password, setPass] = useState("");
+    const existingUser = getStoredUser();
+    const [name, setName] = useState('');
+    const [email, setEmail] = useState('');
+    const [password, setPassword] = useState('');
+    const [error, setError] = useState('');
+    const [success, setSuccess] = useState('');
+    const [loading, setLoading] = useState(false);
 
     const navigate = useNavigate();
 
-    const handleSubmit = (e) => {
-        e.preventDefault();
+    if (existingUser) {
+        return <Navigate to="/dashboard" replace />;
+    }
 
-        api.post('/auth/signup', { name, email, password })
-            .then(res => {
-                alert("User Created Successfully");
-                navigate('/login');
-            })
-            .catch(err => {
-                alert(err.response?.data?.message || "Signup failed");
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        setError('');
+        setSuccess('');
+
+        if (password.length < 4) {
+            setError('Password must be at least 4 characters.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            await api.post('/auth/signup', {
+                name: name.trim(),
+                email: email.trim(),
+                password,
             });
+            setSuccess('Account created successfully! Redirecting to login...');
+            setTimeout(() => {
+                navigate('/login');
+            }, 900);
+        } catch (err) {
+            setError(extractErrorMessage(err, 'Signup failed. Please try again.'));
+        } finally {
+            setLoading(false);
+        }
     };
 
     return (
-        <div>
-            <h2>Sign Up</h2>
+        <div className="auth-page">
+            <div className="auth-card card">
+                <div className="auth-header">
+                    <span className="brand-mark brand-mark-lg" aria-hidden="true">EM</span>
+                    <h1>Create Account</h1>
+                    <p>Join the Event Management System to browse and register for upcoming events.</p>
+                </div>
 
-            <form onSubmit={handleSubmit}>
+                {error && <div className="alert alert-error">{error}</div>}
+                {success && <div className="alert alert-success">{success}</div>}
 
-                <label>Name:</label><br />
-                <input
-                    type="text"
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                />
+                <form onSubmit={handleSubmit} className="form-stack">
+                    <div className="form-group">
+                        <label htmlFor="signup-name">Full Name</label>
+                        <input
+                            id="signup-name"
+                            type="text"
+                            placeholder="Enter your full name"
+                            value={name}
+                            onChange={(e) => setName(e.target.value)}
+                            required
+                        />
+                    </div>
 
-                <br />
+                    <div className="form-group">
+                        <label htmlFor="signup-email">Email Address</label>
+                        <input
+                            id="signup-email"
+                            type="email"
+                            placeholder="you@example.com"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            required
+                        />
+                    </div>
 
-                <label>Email:</label><br />
-                <input
-                    type="email"
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                />
+                    <div className="form-group">
+                        <label htmlFor="signup-password">Password</label>
+                        <input
+                            id="signup-password"
+                            type="password"
+                            placeholder="Minimum 4 characters"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            minLength={4}
+                            required
+                        />
+                    </div>
 
-                <br />
+                    <button type="submit" className="btn btn-primary btn-block" disabled={loading}>
+                        {loading ? 'Creating account...' : 'Sign Up'}
+                    </button>
+                </form>
 
-                <label>Password:</label><br />
-                <input
-                    type="password"
-                    onChange={(e) => setPass(e.target.value)}
-                    required
-                />
-
-                <br />
-
-                <button type="submit">Sign Up</button>
-
-            </form>
-
-            <p>
-                Already have an account?
-                <Link to="/login"> Login</Link>
-            </p>
+                <p className="auth-footer">
+                    Already have an account? <Link to="/login">Sign in</Link>
+                </p>
+            </div>
         </div>
     );
 }
