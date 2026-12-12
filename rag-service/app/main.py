@@ -1,10 +1,11 @@
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from app.agent import EventManagementAgent
 from app.rag import ConfigurationError, EventRAGPipeline
 
 
@@ -28,6 +29,7 @@ app.add_middleware(
 )
 
 rag_pipeline = EventRAGPipeline()
+event_agent = EventManagementAgent(rag_pipeline)
 
 
 class ChatMessage(BaseModel):
@@ -49,6 +51,46 @@ class AskResponse(BaseModel):
     answer: str
     foundInDocuments: bool
     sources: List[SourceReference]
+
+
+class AgentChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, description="User message for the AI Event Agent")
+    userId: int = Field(..., ge=1, description="Authenticated user ID")
+    userName: Optional[str] = ""
+    userEmail: Optional[str] = ""
+    history: Optional[List[ChatMessage]] = None
+    pendingActionId: Optional[str] = None
+
+
+class PendingActionInfo(BaseModel):
+    actionId: str
+    toolName: str
+    summary: str
+    details: Dict[str, Any]
+
+
+class AgentChatResponse(BaseModel):
+    answer: str
+    toolsUsed: List[str]
+    foundInDocuments: bool
+    sources: List[SourceReference]
+    pendingAction: Optional[PendingActionInfo] = None
+    executed: Optional[bool] = None
+
+
+class AgentConfirmRequest(BaseModel):
+    actionId: str = Field(..., min_length=1)
+    decision: str = Field(..., min_length=1)
+    userId: int = Field(..., ge=1)
+
+
+class AgentConfirmResponse(BaseModel):
+    answer: str
+    executed: bool
+    toolsUsed: List[str]
+    foundInDocuments: bool
+    sources: List[SourceReference]
+    pendingAction: Optional[PendingActionInfo] = None
 
 
 @app.get("/health")
@@ -138,4 +180,50 @@ def ask_question(payload: AskRequest):
         raise HTTPException(
             status_code=502,
             detail=f"Failed to generate answer from Gemini: {exc}",
+        ) from exc
+
+
+@app.post("/agent/chat", response_model=AgentChatResponse)
+def agent_chat(payload: AgentChatRequest):
+    try:
+        history_dicts = (
+            [msg.model_dump() for msg in payload.history]
+            if payload.history
+            else None
+        )
+        return event_agent.run_chat(
+            message=payload.message,
+            user_id=payload.userId,
+            user_name=payload.userName or "",
+            user_email=payload.userEmail or "",
+            history=history_dicts,
+            pending_action_id=payload.pendingActionId,
+        )
+    except ConfigurationError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"AI Event Agent error: {exc}",
+        ) from exc
+
+
+@app.post("/agent/confirm", response_model=AgentConfirmResponse)
+def agent_confirm(payload: AgentConfirmRequest):
+    try:
+        return event_agent.confirm_action(
+            action_id=payload.actionId,
+            decision=payload.decision,
+            user_id=payload.userId,
+        )
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=f"Failed to execute confirmed action: {exc}",
         ) from exc

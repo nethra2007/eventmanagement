@@ -1,5 +1,6 @@
 package com.example.eventmanagement;
 
+import com.example.eventmanagement.controller.AgentController;
 import com.example.eventmanagement.controller.ChatbotController;
 import com.example.eventmanagement.controller.RegistrationController;
 import com.example.eventmanagement.dto.UserRegistrationResponse;
@@ -9,6 +10,7 @@ import com.example.eventmanagement.entity.User;
 import com.example.eventmanagement.repository.EventRepository;
 import com.example.eventmanagement.repository.RegistrationRepository;
 import com.example.eventmanagement.repository.UserRepository;
+import com.example.eventmanagement.service.AgentService;
 import com.example.eventmanagement.service.AuthService;
 import com.example.eventmanagement.service.ChatbotService;
 import com.example.eventmanagement.service.EventService;
@@ -45,11 +47,15 @@ class EventManagementUnitTests {
     @Mock
     private ChatbotService chatbotService;
 
+    @Mock
+    private AgentService agentService;
+
     private AuthService authService;
     private EventService eventService;
     private RegistrationService registrationService;
     private RegistrationController registrationController;
     private ChatbotController chatbotController;
+    private AgentController agentController;
 
     @BeforeEach
     void setUp() {
@@ -58,6 +64,7 @@ class EventManagementUnitTests {
         registrationService = new RegistrationService(registrationRepository, userRepository, eventRepository);
         registrationController = new RegistrationController(registrationService);
         chatbotController = new ChatbotController(chatbotService);
+        agentController = new AgentController(agentService);
     }
 
     @Test
@@ -200,5 +207,32 @@ class EventManagementUnitTests {
         ResponseEntity<?> response = chatbotController.askQuestion(Map.of("question", "What is a hackathon?"));
         assertEquals(HttpStatus.OK, response.getStatusCode());
         assertEquals(expected, response.getBody());
+    }
+
+    @Test
+    void agentControllerForwardsChatAndConfirmation() {
+        Map<String, Object> chatExpected = Map.of(
+                "answer", "Here are the available events.",
+                "toolsUsed", List.of("get_all_events"),
+                "foundInDocuments", false,
+                "sources", List.of()
+        );
+        when(agentService.chat(1L, "Show me all events", null, null)).thenReturn(chatExpected);
+
+        ResponseEntity<?> chatResp = agentController.chat(1L, Map.of("message", "Show me all events"));
+        assertEquals(HttpStatus.OK, chatResp.getStatusCode());
+        assertEquals(chatExpected, chatResp.getBody());
+
+        Map<String, Object> confirmExpected = Map.of(
+                "answer", "Confirmed!",
+                "executed", true
+        );
+        when(agentService.confirm(1L, "abc123", "confirm")).thenReturn(confirmExpected);
+
+        ResponseEntity<?> confirmResp = agentController.confirm(
+                1L,
+                Map.of("actionId", "abc123", "decision", "confirm"));
+        assertEquals(HttpStatus.OK, confirmResp.getStatusCode());
+        assertEquals(confirmExpected, confirmResp.getBody());
     }
 }

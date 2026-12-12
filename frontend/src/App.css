@@ -693,6 +693,83 @@ select:focus {
     flex: 1;
 }
 
+/* AI Agent Mode Tabs, Tool Badges & Action Confirmation */
+.mode-tabs {
+    display: inline-flex;
+    gap: 0.4rem;
+    padding: 0.3rem;
+    background-color: var(--bg-beige);
+    border: 1px solid var(--border-soft);
+    border-radius: var(--radius-sm);
+    align-self: flex-start;
+}
+
+.mode-tab {
+    border: none;
+    background-color: transparent;
+    color: var(--text-secondary);
+    padding: 0.42rem 0.9rem;
+    border-radius: 4px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.mode-tab:hover {
+    color: var(--text-primary);
+}
+
+.mode-tab.active {
+    background-color: var(--olive-primary);
+    color: #ffffff;
+    font-weight: 600;
+}
+
+.tool-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.tool-pill {
+    font-size: 0.76rem;
+    background-color: var(--bg-sage-tint);
+    border: 1px solid var(--success-border);
+    border-radius: var(--radius-sm);
+    padding: 0.18rem 0.5rem;
+    color: var(--olive-primary);
+    font-family: Consolas, Menlo, monospace;
+}
+
+.pending-action-box {
+    margin-top: 0.75rem;
+    padding: 0.75rem 0.9rem;
+    background-color: var(--bg-cream);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+}
+
+.pending-action-title {
+    font-size: 0.8rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+    color: var(--olive-primary);
+    margin: 0 0 0.25rem 0;
+}
+
+.pending-action-summary {
+    font-size: 0.9rem;
+    margin: 0 0 0.65rem 0;
+    color: var(--text-primary);
+}
+
+.pending-action-buttons {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+
 /* Documents Panel */
 .docs-panel h2 {
     font-size: 1.12rem;

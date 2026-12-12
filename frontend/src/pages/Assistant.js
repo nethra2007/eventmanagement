@@ -2,11 +2,18 @@ import React, { useEffect, useRef, useState } from 'react';
 import api, { extractErrorMessage, getStoredUser } from '../services/api';
 import Navbar from '../components/Navbar';
 
-const STARTER_PROMPTS = [
+const CHATBOT_STARTER_PROMPTS = [
     'Where is the coding competition conducted?',
     'What are the rules and guidelines for our event?',
     'What is a hackathon?',
     'How should I prepare for a hackathon?',
+];
+
+const AGENT_STARTER_PROMPTS = [
+    'Show me all upcoming events and available seats',
+    'What are my current event registrations?',
+    'Recommend events if I am interested in coding',
+    'What are the rules for the coding competition?',
 ];
 
 function Assistant() {
@@ -14,7 +21,10 @@ function Assistant() {
     const fileInputRef = useRef(null);
     const messagesEndRef = useRef(null);
 
-    const [messages, setMessages] = useState([
+    const [mode, setMode] = useState('chatbot'); // 'chatbot' | 'agent'
+
+    // Existing RAG Chatbot state
+    const [chatMessages, setChatMessages] = useState([
         {
             role: 'assistant',
             content:
@@ -23,10 +33,29 @@ function Assistant() {
             sources: [],
         },
     ]);
-    const [question, setQuestion] = useState('');
-    const [asking, setAsking] = useState(false);
+    const [chatQuestion, setChatQuestion] = useState('');
+    const [askingChatbot, setAskingChatbot] = useState(false);
     const [chatError, setChatError] = useState('');
 
+    // AI Event Agent (Tool-Calling) state
+    const [agentMessages, setAgentMessages] = useState([
+        {
+            role: 'assistant',
+            content:
+                'Hello! I am the AI Event Agent. I can discover and compare live events, check your registrations, search uploaded event documents, recommend events, and assist with registrations or cancellations (with your confirmation).',
+            toolsUsed: [],
+            foundInDocuments: false,
+            sources: [],
+            pendingAction: null,
+            actionResolved: false,
+        },
+    ]);
+    const [agentPrompt, setAgentPrompt] = useState('');
+    const [askingAgent, setAskingAgent] = useState(false);
+    const [confirmingActionId, setConfirmingActionId] = useState(null);
+    const [agentError, setAgentError] = useState('');
+
+    // Knowledge Base PDF Upload state
     const [documents, setDocuments] = useState([]);
     const [loadingDocs, setLoadingDocs] = useState(true);
     const [selectedFile, setSelectedFile] = useState(null);
@@ -54,22 +83,22 @@ function Assistant() {
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages, asking]);
+    }, [chatMessages, agentMessages, askingChatbot, askingAgent, mode]);
 
-    const sendQuestion = async (promptText) => {
-        const trimmed = (promptText ?? question).trim();
-        if (!trimmed || asking) return;
+    const sendChatbotQuestion = async (promptText) => {
+        const trimmed = (promptText ?? chatQuestion).trim();
+        if (!trimmed || askingChatbot) return;
 
         setChatError('');
         const userMessage = { role: 'user', content: trimmed };
-        const historyPayload = messages.slice(-6).map((m) => ({
+        const historyPayload = chatMessages.slice(-6).map((m) => ({
             role: m.role,
             content: m.content,
         }));
 
-        setMessages((prev) => [...prev, userMessage]);
-        setQuestion('');
-        setAsking(true);
+        setChatMessages((prev) => [...prev, userMessage]);
+        setChatQuestion('');
+        setAskingChatbot(true);
 
         try {
             const res = await api.post('/chat/ask', {
@@ -78,7 +107,7 @@ function Assistant() {
             });
 
             const data = res.data || {};
-            setMessages((prev) => [
+            setChatMessages((prev) => [
                 ...prev,
                 {
                     role: 'assistant',
@@ -95,13 +124,139 @@ function Assistant() {
                 )
             );
         } finally {
-            setAsking(false);
+            setAskingChatbot(false);
+        }
+    };
+
+    const getLatestUnresolvedPendingId = () => {
+        for (let i = agentMessages.length - 1; i >= 0; i -= 1) {
+            const msg = agentMessages[i];
+            if (msg.pendingAction && !msg.actionResolved) {
+                return msg.pendingAction.actionId;
+            }
+        }
+        return null;
+    };
+
+    const markPendingActionResolved = (actionId) => {
+        setAgentMessages((prev) =>
+            prev.map((m) =>
+                m.pendingAction?.actionId === actionId ? { ...m, actionResolved: true } : m
+            )
+        );
+    };
+
+    const sendAgentMessage = async (promptText) => {
+        const trimmed = (promptText ?? agentPrompt).trim();
+        if (!trimmed || askingAgent) return;
+
+        setAgentError('');
+        const activePendingId = getLatestUnresolvedPendingId();
+        const userMessage = { role: 'user', content: trimmed };
+        const historyPayload = agentMessages.slice(-8).map((m) => ({
+            role: m.role,
+            content: m.content,
+        }));
+
+        setAgentMessages((prev) => [...prev, userMessage]);
+        setAgentPrompt('');
+        setAskingAgent(true);
+
+        try {
+            const res = await api.post(
+                '/agent/chat',
+                {
+                    message: trimmed,
+                    userId: user?.id,
+                    history: historyPayload,
+                    pendingActionId: activePendingId,
+                },
+                {
+                    headers: {
+                        'X-User-Id': user?.id,
+                    },
+                }
+            );
+
+            const data = res.data || {};
+            if (activePendingId && data.executed !== undefined) {
+                markPendingActionResolved(activePendingId);
+            }
+
+            setAgentMessages((prev) => [
+                ...prev,
+                {
+                    role: 'assistant',
+                    content: data.answer || 'No response received.',
+                    toolsUsed: Array.isArray(data.toolsUsed) ? data.toolsUsed : [],
+                    foundInDocuments: Boolean(data.foundInDocuments),
+                    sources: Array.isArray(data.sources) ? data.sources : [],
+                    pendingAction: data.pendingAction || null,
+                    actionResolved: false,
+                },
+            ]);
+        } catch (err) {
+            setAgentError(
+                extractErrorMessage(
+                    err,
+                    'Unable to get a response from the AI Event Agent.'
+                )
+            );
+        } finally {
+            setAskingAgent(false);
+        }
+    };
+
+    const handleAgentConfirmation = async (actionId, decision) => {
+        if (!actionId || confirmingActionId) return;
+
+        setAgentError('');
+        setConfirmingActionId(actionId);
+        try {
+            const res = await api.post(
+                '/agent/confirm',
+                {
+                    actionId,
+                    decision,
+                    userId: user?.id,
+                },
+                {
+                    headers: {
+                        'X-User-Id': user?.id,
+                    },
+                }
+            );
+
+            markPendingActionResolved(actionId);
+            const data = res.data || {};
+            setAgentMessages((prev) => [
+                ...prev,
+                {
+                    role: 'assistant',
+                    content: data.answer || 'Action processed.',
+                    toolsUsed: Array.isArray(data.toolsUsed) ? data.toolsUsed : [],
+                    foundInDocuments: Boolean(data.foundInDocuments),
+                    sources: Array.isArray(data.sources) ? data.sources : [],
+                    pendingAction: null,
+                    actionResolved: true,
+                },
+            ]);
+        } catch (err) {
+            setAgentError(
+                extractErrorMessage(err, 'Unable to process action confirmation.')
+            );
+        } finally {
+            setConfirmingActionId(null);
         }
     };
 
     const handleFormSubmit = (e) => {
         e.preventDefault();
-        sendQuestion(question);
+        if (mode === 'agent') {
+            sendAgentMessage(agentPrompt);
+        } else {
+            sendChatbotQuestion(chatQuestion);
+        }
     };
 
     const handleUpload = async (e) => {
@@ -176,8 +331,25 @@ function Assistant() {
     };
 
     const handleClearChat = () => {
+        if (mode === 'agent') {
+            setAgentError('');
+            setAgentMessages([
+                {
+                    role: 'assistant',
+                    content:
+                        'Agent conversation cleared. Ask me to discover events, check your registrations, search guidelines, or recommend events.',
+                    toolsUsed: [],
+                    foundInDocuments: false,
+                    sources: [],
+                    pendingAction: null,
+                    actionResolved: false,
+                },
+            ]);
+            return;
+        }
+
         setChatError('');
-        setMessages([
+        setChatMessages([
             {
                 role: 'assistant',
                 content:
@@ -188,6 +360,13 @@ function Assistant() {
         ]);
     };
 
+    const isAgentMode = mode === 'agent';
+    const activeMessages = isAgentMode ? agentMessages : chatMessages;
+    const isBusy = isAgentMode ? askingAgent : askingChatbot;
+    const activeError = isAgentMode ? agentError : chatError;
+    const activeInput = isAgentMode ? agentPrompt : chatQuestion;
+    const activeStarterPrompts = isAgentMode ? AGENT_STARTER_PROMPTS : CHATBOT_STARTER_PROMPTS;
+
     return (
         <div className="app-shell">
             <Navbar />
@@ -197,7 +376,7 @@ function Assistant() {
                     <div>
                         <h1>AI Event Assistant</h1>
                         <p className="page-subtitle">
-                            Ask questions about event schedules, venues, rules, and FAQs, or upload event PDF brochures.
+                            Use the RAG Chatbot for document Q&amp;A or switch to the AI Event Agent for live event tools and registration assistance.
                         </p>
                     </div>
                     <button type="button" className="btn btn-secondary" onClick={handleClearChat}>
@@ -207,14 +386,39 @@ function Assistant() {
 
                 <div className="assistant-layout">
                     <section className="card chat-panel">
+                        <div className="mode-tabs" role="tablist" aria-label="Assistant mode">
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={!isAgentMode}
+                                className={`mode-tab ${!isAgentMode ? 'active' : ''}`}
+                                onClick={() => setMode('chatbot')}
+                            >
+                                RAG Chatbot
+                            </button>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={isAgentMode}
+                                className={`mode-tab ${isAgentMode ? 'active' : ''}`}
+                                onClick={() => setMode('agent')}
+                            >
+                                AI Event Agent (Tools)
+                            </button>
+                        </div>
+
                         <div className="starter-prompts">
-                            {STARTER_PROMPTS.map((prompt) => (
+                            {activeStarterPrompts.map((prompt) => (
                                 <button
                                     key={prompt}
                                     type="button"
                                     className="prompt-chip"
-                                    onClick={() => sendQuestion(prompt)}
-                                    disabled={asking}
+                                    onClick={() =>
+                                        isAgentMode
+                                            ? sendAgentMessage(prompt)
+                                            : sendChatbotQuestion(prompt)
+                                    }
+                                    disabled={isBusy}
                                 >
                                     {prompt}
                                 </button>
@@ -222,7 +426,7 @@ function Assistant() {
                         </div>
 
                         <div className="chat-messages">
-                            {messages.map((msg, idx) => (
+                            {activeMessages.map((msg, idx) => (
                                 <div
                                     key={idx}
                                     className={`chat-bubble ${
@@ -230,7 +434,13 @@ function Assistant() {
                                     }`}
                                 >
                                     <div className="chat-bubble-header">
-                                        <strong>{msg.role === 'user' ? 'You' : 'AI Event Assistant'}</strong>
+                                        <strong>
+                                            {msg.role === 'user'
+                                                ? 'You'
+                                                : isAgentMode
+                                                ? 'AI Event Agent'
+                                                : 'AI Event Assistant'}
+                                        </strong>
                                         {msg.role === 'assistant' && idx > 0 && (
                                             <span
                                                 className={`badge ${
@@ -239,12 +449,27 @@ function Assistant() {
                                             >
                                                 {msg.foundInDocuments
                                                     ? 'From Event Documents'
+                                                    : isAgentMode && msg.toolsUsed?.length > 0
+                                                    ? 'Live Event Data'
                                                     : 'General AI Response'}
                                             </span>
                                         )}
                                     </div>
 
                                     <p className="chat-text">{msg.content}</p>
+
+                                    {isAgentMode && msg.toolsUsed && msg.toolsUsed.length > 0 && (
+                                        <div className="chat-sources">
+                                            <span className="sources-label">Tools Used:</span>
+                                            <div className="tool-pills">
+                                                {msg.toolsUsed.map((toolName, tIdx) => (
+                                                    <span key={tIdx} className="tool-pill">
+                                                        {toolName}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
 
                                     {msg.foundInDocuments && msg.sources && msg.sources.length > 0 && (
                                         <div className="chat-sources">
@@ -261,16 +486,59 @@ function Assistant() {
                                             </div>
                                         </div>
                                     )}
+
+                                    {isAgentMode && msg.pendingAction && !msg.actionResolved && (
+                                        <div className="pending-action-box">
+                                            <p className="pending-action-title">
+                                                Confirmation Required
+                                            </p>
+                                            <p className="pending-action-summary">
+                                                {msg.pendingAction.summary}
+                                            </p>
+                                            <div className="pending-action-buttons">
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-primary btn-sm"
+                                                    disabled={confirmingActionId === msg.pendingAction.actionId}
+                                                    onClick={() =>
+                                                        handleAgentConfirmation(
+                                                            msg.pendingAction.actionId,
+                                                            'confirm'
+                                                        )
+                                                    }
+                                                >
+                                                    {confirmingActionId === msg.pendingAction.actionId
+                                                        ? 'Confirming...'
+                                                        : 'Confirm Action'}
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-secondary btn-sm"
+                                                    disabled={confirmingActionId === msg.pendingAction.actionId}
+                                                    onClick={() =>
+                                                        handleAgentConfirmation(
+                                                            msg.pendingAction.actionId,
+                                                            'cancel'
+                                                        )
+                                                    }
+                                                >
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                        </div>
+                                    )}
                                 </div>
                             ))}
 
-                            {asking && (
+                            {isBusy && (
                                 <div className="chat-bubble chat-assistant">
                                     <div className="chat-bubble-header">
-                                        <strong>AI Event Assistant</strong>
+                                        <strong>{isAgentMode ? 'AI Event Agent' : 'AI Event Assistant'}</strong>
                                     </div>
                                     <p className="chat-text muted-note">
-                                        Searching event documents and generating response...
+                                        {isAgentMode
+                                            ? 'Selecting tools and processing your request...'
+                                            : 'Searching event documents and generating response...'}
                                     </p>
                                 </div>
                             )}
@@ -278,23 +546,31 @@ function Assistant() {
                             <div ref={messagesEndRef} />
                         </div>
 
-                        {chatError && <div className="alert alert-error">{chatError}</div>}
+                        {activeError && <div className="alert alert-error">{activeError}</div>}
 
                         <form onSubmit={handleFormSubmit} className="chat-input-form">
                             <input
                                 type="text"
-                                placeholder="Ask about venues, schedules, rules, registration, or general event tips..."
-                                value={question}
-                                onChange={(e) => setQuestion(e.target.value)}
-                                disabled={asking}
+                                placeholder={
+                                    isAgentMode
+                                        ? 'Ask the Agent to find events, check your registrations, search guidelines, or register...'
+                                        : 'Ask about venues, schedules, rules, registration, or general event tips...'
+                                }
+                                value={activeInput}
+                                onChange={(e) =>
+                                    isAgentMode
+                                        ? setAgentPrompt(e.target.value)
+                                        : setChatQuestion(e.target.value)
+                                }
+                                disabled={isBusy}
                                 required
                             />
                             <button
                                 type="submit"
                                 className="btn btn-primary"
-                                disabled={asking || !question.trim()}
+                                disabled={isBusy || !activeInput.trim()}
                             >
-                                {asking ? 'Sending...' : 'Ask'}
+                                {isBusy ? 'Sending...' : 'Ask'}
                             </button>
                         </form>
                     </section>
