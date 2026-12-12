@@ -1,7 +1,6 @@
 package com.example.eventmanagement.service;
 
 import com.example.eventmanagement.entity.User;
-import com.example.eventmanagement.repository.UserRepository;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -20,36 +19,22 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Proxies AI Event Agent requests to the Python RAG/Agent service with verified user identity.
+ * Proxies AI Event Agent requests to the Python RAG/Agent service with verified user identity
+ * and forwards the caller's auth token so backend ownership checks apply to agent tool calls.
  */
 @Service
 public class AgentService {
 
-    private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
     private final String ragServiceUrl;
 
     public AgentService(
             @Value("${rag.service.url:http://localhost:8000}") String ragServiceUrl,
-            UserRepository userRepository,
             ObjectMapper objectMapper) {
         this.ragServiceUrl = ragServiceUrl.endsWith("/")
                 ? ragServiceUrl.substring(0, ragServiceUrl.length() - 1)
                 : ragServiceUrl;
-        this.userRepository = userRepository;
         this.objectMapper = objectMapper;
-    }
-
-    private User requireVerifiedUser(Long userId) {
-        if (userId == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED,
-                    "Please sign in to use the AI Event Agent");
-        }
-        return userRepository.findById(userId)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.UNAUTHORIZED,
-                        "Authenticated user account not found"));
     }
 
     private String extractErrorMessage(int statusCode, String body) {
@@ -122,12 +107,11 @@ public class AgentService {
     }
 
     public Object chat(
-            Long userId,
+            User user,
+            String authHeader,
             String message,
             List<Map<String, String>> history,
             String pendingActionId) {
-        User user = requireVerifiedUser(userId);
-
         if (message == null || message.trim().isEmpty()) {
             throw new IllegalArgumentException("Please enter a message for the AI Event Agent");
         }
@@ -137,6 +121,7 @@ public class AgentService {
         payload.put("userId", user.getId());
         payload.put("userName", user.getName() != null ? user.getName() : "");
         payload.put("userEmail", user.getEmail() != null ? user.getEmail() : "");
+        payload.put("authToken", authHeader != null ? authHeader : "");
         payload.put("history", history != null ? history : List.of());
         if (pendingActionId != null && !pendingActionId.isBlank()) {
             payload.put("pendingActionId", pendingActionId.trim());
@@ -145,9 +130,7 @@ public class AgentService {
         return postToAgentService("/agent/chat", payload);
     }
 
-    public Object confirm(Long userId, String actionId, String decision) {
-        User user = requireVerifiedUser(userId);
-
+    public Object confirm(User user, String authHeader, String actionId, String decision) {
         if (actionId == null || actionId.trim().isEmpty()) {
             throw new IllegalArgumentException("Action ID is required");
         }
@@ -158,7 +141,8 @@ public class AgentService {
         Map<String, Object> payload = Map.of(
                 "actionId", actionId.trim(),
                 "decision", decision.trim(),
-                "userId", user.getId()
+                "userId", user.getId(),
+                "authToken", authHeader != null ? authHeader : ""
         );
 
         return postToAgentService("/agent/confirm", payload);

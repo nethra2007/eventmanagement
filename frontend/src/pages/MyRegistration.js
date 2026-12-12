@@ -15,7 +15,7 @@ function MyRegistration() {
         if (!user?.id) return;
         setLoading(true);
         try {
-            const res = await api.get(`/registrations/user/${user.id}`);
+            const res = await api.get('/registrations/my-registrations');
             setRegistrations(res.data || []);
         } catch (err) {
             setFeedback({
@@ -136,15 +136,6 @@ function MyRegistration() {
                                             </button>
                                         ) : (
                                             <span className="muted-note">Registration cancelled</span>
-                                        )}
-
-                                        {reg.eventId && (
-                                            <Link
-                                                to={`/events/${reg.eventId}/participants`}
-                                                className="btn btn-secondary"
-                                            >
-                                                Participants
-                                            </Link>
                                         )}
                                     </div>
                                 </article>

@@ -24,6 +24,13 @@ public class Event {
 
     private int capacity;
 
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private Long createdBy;
+
+    @Transient
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
+    private String creatorName;
+
     @Transient
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private int registeredCount;

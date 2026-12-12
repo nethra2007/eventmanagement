@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import api, { extractErrorMessage, getStoredUser } from '../services/api';
+import api, { extractErrorMessage } from '../services/api';
 import Navbar from '../components/Navbar';
 
 const CHATBOT_STARTER_PROMPTS = [
@@ -17,7 +17,6 @@ const AGENT_STARTER_PROMPTS = [
 ];
 
 function Assistant() {
-    const user = getStoredUser();
     const fileInputRef = useRef(null);
     const messagesEndRef = useRef(null);
 
@@ -167,14 +166,8 @@ function Assistant() {
                 '/agent/chat',
                 {
                     message: trimmed,
-                    userId: user?.id,
                     history: historyPayload,
                     pendingActionId: activePendingId,
-                },
-                {
-                    headers: {
-                        'X-User-Id': user?.id,
-                    },
                 }
             );
 
@@ -218,12 +211,6 @@ function Assistant() {
                 {
                     actionId,
                     decision,
-                    userId: user?.id,
-                },
-                {
-                    headers: {
-                        'X-User-Id': user?.id,
-                    },
                 }
             );
 
@@ -280,7 +267,6 @@ function Assistant() {
             const res = await api.post('/chat/documents', formData, {
                 headers: {
                     'Content-Type': 'multipart/form-data',
-                    'X-User-Id': user?.id,
                 },
             });
 
@@ -312,11 +298,7 @@ function Assistant() {
 
         setDocFeedback({ type: '', text: '' });
         try {
-            await api.delete(`/chat/documents/${encodeURIComponent(documentName)}`, {
-                headers: {
-                    'X-User-Id': user?.id,
-                },
-            });
+            await api.delete(`/chat/documents/${encodeURIComponent(documentName)}`);
             setDocFeedback({
                 type: 'success',
                 text: `Removed "${documentName}".`,

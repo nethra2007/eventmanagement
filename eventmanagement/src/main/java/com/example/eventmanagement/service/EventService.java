@@ -1,8 +1,12 @@
 package com.example.eventmanagement.service;
 
 import com.example.eventmanagement.entity.Event;
+import com.example.eventmanagement.entity.User;
+import com.example.eventmanagement.exception.ForbiddenException;
+import com.example.eventmanagement.exception.ResourceNotFoundException;
 import com.example.eventmanagement.repository.EventRepository;
 import com.example.eventmanagement.repository.RegistrationRepository;
+import com.example.eventmanagement.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -13,12 +17,15 @@ public class EventService {
 
     private final EventRepository eventRepository;
     private final RegistrationRepository registrationRepository;
+    private final UserRepository userRepository;
 
     public EventService(
             EventRepository eventRepository,
-            RegistrationRepository registrationRepository) {
+            RegistrationRepository registrationRepository,
+            UserRepository userRepository) {
         this.eventRepository = eventRepository;
         this.registrationRepository = registrationRepository;
+        this.userRepository = userRepository;
     }
 
     private void validateEvent(Event event) {
@@ -41,24 +48,59 @@ public class EventService {
         event.setDescription(event.getDescription().trim());
     }
 
-    private Event attachRegisteredCount(Event event) {
+    private Event enrichEvent(Event event) {
         long activeCount = registrationRepository.countByEventIdAndStatus(event.getId(), "ACTIVE");
         event.setRegisteredCount((int) activeCount);
+
+        if (event.getCreatedBy() != null) {
+            String creator = userRepository.findById(event.getCreatedBy())
+                    .map(User::getName)
+                    .orElse(null);
+            event.setCreatorName(creator);
+        } else {
+            event.setCreatorName(null);
+        }
+
         return event;
     }
 
-    // Create Event
-    public Event createEvent(Event event) {
-        validateEvent(event);
-        Event saved = eventRepository.save(event);
-        return attachRegisteredCount(saved);
+    private void verifyOwner(Event event, Long authenticatedUserId) {
+        if (authenticatedUserId == null
+                || event.getCreatedBy() == null
+                || !event.getCreatedBy().equals(authenticatedUserId)) {
+            throw new ForbiddenException("You are not authorized to manage this event");
+        }
     }
 
-    // Get All Events
+    // Create Event owned by the authenticated user
+    public Event createEvent(Event event, Long creatorUserId) {
+        validateEvent(event);
+
+        Event toSave = new Event();
+        toSave.setEventName(event.getEventName());
+        toSave.setDescription(event.getDescription());
+        toSave.setEventDate(event.getEventDate());
+        toSave.setCapacity(event.getCapacity());
+        toSave.setCreatedBy(creatorUserId);
+
+        Event saved = eventRepository.save(toSave);
+        return enrichEvent(saved);
+    }
+
+    // Get All Events (visible to all users)
     public List<Event> getAllEvents() {
         List<Event> events = eventRepository.findAll();
         for (Event event : events) {
-            attachRegisteredCount(event);
+            enrichEvent(event);
+        }
+        return events;
+    }
+
+    // Get Events Created By Authenticated User
+    public List<Event> getMyEvents(Long creatorUserId) {
+        List<Event> events = eventRepository.findByCreatedByOrderByIdDesc(creatorUserId);
+        for (Event event : events) {
+            enrichEvent(event);
         }
         return events;
     }
@@ -66,14 +108,17 @@ public class EventService {
     // Get Event By ID
     public Event getEventById(Long id) {
         Event event = eventRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
-        return attachRegisteredCount(event);
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+        return enrichEvent(event);
     }
 
-    // Update Event
-    public Event updateEvent(Long id, Event event) {
+    // Update Event (only creator allowed)
+    public Event updateEvent(Long id, Event event, Long authenticatedUserId) {
         validateEvent(event);
-        Event existingEvent = getEventById(id);
+        Event existingEvent = eventRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        verifyOwner(existingEvent, authenticatedUserId);
 
         long activeCount = registrationRepository.countByEventIdAndStatus(id, "ACTIVE");
         if (event.getCapacity() < activeCount) {
@@ -87,13 +132,17 @@ public class EventService {
         existingEvent.setCapacity(event.getCapacity());
 
         Event updated = eventRepository.save(existingEvent);
-        return attachRegisteredCount(updated);
+        return enrichEvent(updated);
     }
 
-    // Delete Event
+    // Delete Event (only creator allowed)
     @Transactional
-    public void deleteEvent(Long id) {
-        Event event = getEventById(id);
+    public void deleteEvent(Long id, Long authenticatedUserId) {
+        Event event = eventRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        verifyOwner(event, authenticatedUserId);
+
         registrationRepository.deleteByEventId(id);
         eventRepository.delete(event);
     }

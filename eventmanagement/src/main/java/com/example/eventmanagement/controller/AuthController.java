@@ -3,6 +3,7 @@ package com.example.eventmanagement.controller;
 
 import com.example.eventmanagement.entity.User;
 import com.example.eventmanagement.service.AuthService;
+import com.example.eventmanagement.service.AuthTokenService;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +17,11 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final AuthTokenService authTokenService;
 
-    public AuthController(AuthService authService) {
+    public AuthController(AuthService authService, AuthTokenService authTokenService) {
         this.authService = authService;
+        this.authTokenService = authTokenService;
     }
 
     // Signup
@@ -54,12 +57,15 @@ public class AuthController {
                     user.getPassword()
             );
 
+            String token = authTokenService.generateToken(loggedInUser);
+
             return ResponseEntity.ok(
                     Map.of(
                             "message", "Login successful",
                             "id", loggedInUser.getId(),
                             "name", loggedInUser.getName(),
-                            "email", loggedInUser.getEmail()
+                            "email", loggedInUser.getEmail(),
+                            "token", token
                     )
             );
 

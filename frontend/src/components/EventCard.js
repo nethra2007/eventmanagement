@@ -1,11 +1,20 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 
-function EventCard({ event, onRegister, isRegistered = false, registering = false }) {
+function EventCard({
+    event,
+    onRegister,
+    isRegistered = false,
+    registering = false,
+    currentUserId = null,
+}) {
     const registeredCount = event.registeredCount ?? 0;
     const capacity = event.capacity ?? 0;
     const spotsLeft = Math.max(0, capacity - registeredCount);
     const isFull = capacity > 0 && registeredCount >= capacity;
+    const isOwner = Boolean(
+        currentUserId && event.createdBy && Number(event.createdBy) === Number(currentUserId)
+    );
 
     return (
         <article className="card event-card">
@@ -35,6 +44,12 @@ function EventCard({ event, onRegister, isRegistered = false, registering = fals
                 </div>
             </div>
 
+            {event.creatorName && (
+                <p className="muted-note" style={{ margin: 0 }}>
+                    Organizer: {isOwner ? `${event.creatorName} (You)` : event.creatorName}
+                </p>
+            )}
+
             <div className="event-card-actions">
                 <button
                     type="button"
@@ -51,12 +66,14 @@ function EventCard({ event, onRegister, isRegistered = false, registering = fals
                         : 'Register'}
                 </button>
 
-                <Link
-                    to={`/events/${event.id}/participants`}
-                    className="btn btn-secondary"
-                >
-                    Participants
-                </Link>
+                {isOwner && (
+                    <Link
+                        to={`/events/${event.id}/participants`}
+                        className="btn btn-secondary"
+                    >
+                        Participants
+                    </Link>
+                )}
             </div>
         </article>
     );

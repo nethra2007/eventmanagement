@@ -80,11 +80,15 @@ class EventManagementAgent:
         method: str,
         path: str,
         json_body: Optional[Dict[str, Any]] = None,
+        auth_token: str = "",
     ) -> Tuple[bool, int, Any]:
         url = f"{self.spring_boot_url}{path}"
+        headers = {}
+        if auth_token:
+            headers["Authorization"] = auth_token
         try:
             with httpx.Client(timeout=15.0) as client:
-                resp = client.request(method, url, json=json_body)
+                resp = client.request(method, url, json=json_body, headers=headers)
             data: Any
             try:
                 data = resp.json()
@@ -316,11 +320,12 @@ class EventManagementAgent:
         tool_name: str,
         args: Dict[str, Any],
         user_id: int,
+        auth_token: str,
         cited_pages: Dict[str, Set[int]],
         pending_holder: List[Dict[str, Any]],
     ) -> Dict[str, Any]:
         if tool_name == "get_all_events":
-            ok, status, data = self._backend_request("GET", "/events")
+            ok, status, data = self._backend_request("GET", "/events", auth_token=auth_token)
             if not ok:
                 return {"error": self._extract_error(data, status)}
             events = [self._enrich_event(ev) for ev in (data or [])]
@@ -359,7 +364,9 @@ class EventManagementAgent:
             return {"events": matches, "matchCount": len(matches)}
 
         if tool_name == "get_my_registrations":
-            ok, status, data = self._backend_request("GET", f"/registrations/user/{user_id}")
+            ok, status, data = self._backend_request(
+                "GET", "/registrations/my-registrations", auth_token=auth_token
+            )
             if not ok:
                 return {"error": self._extract_error(data, status)}
             regs = data or []
@@ -372,7 +379,9 @@ class EventManagementAgent:
 
         if tool_name == "get_event_participants":
             event_id = int(args["event_id"])
-            ok, status, data = self._backend_request("GET", f"/events/{event_id}/participants")
+            ok, status, data = self._backend_request(
+                "GET", f"/events/{event_id}/participants", auth_token=auth_token
+            )
             if not ok:
                 return {"error": self._extract_error(data, status)}
             participants = data or []
@@ -416,10 +425,12 @@ class EventManagementAgent:
 
         if tool_name == "get_event_recommendations":
             interests = str(args.get("interests") or "").strip()
-            ev_ok, ev_status, ev_data = self._backend_request("GET", "/events")
+            ev_ok, ev_status, ev_data = self._backend_request("GET", "/events", auth_token=auth_token)
             if not ev_ok:
                 return {"error": self._extract_error(ev_data, ev_status)}
-            reg_ok, _, reg_data = self._backend_request("GET", f"/registrations/user/{user_id}")
+            reg_ok, _, reg_data = self._backend_request(
+                "GET", "/registrations/my-registrations", auth_token=auth_token
+            )
             active_event_ids = set()
             if reg_ok and isinstance(reg_data, list):
                 active_event_ids = {
@@ -440,12 +451,14 @@ class EventManagementAgent:
 
         if tool_name == "register_for_event":
             event_id = int(args["event_id"])
-            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}")
+            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}", auth_token=auth_token)
             if not ok:
                 return {"error": self._extract_error(ev_data, status)}
             ev = self._enrich_event(ev_data)
 
-            reg_ok, _, reg_data = self._backend_request("GET", f"/registrations/user/{user_id}")
+            reg_ok, _, reg_data = self._backend_request(
+                "GET", "/registrations/my-registrations", auth_token=auth_token
+            )
             if reg_ok and isinstance(reg_data, list):
                 already = any(
                     r.get("eventId") == event_id and r.get("status") == "ACTIVE"
@@ -478,7 +491,7 @@ class EventManagementAgent:
         if tool_name == "cancel_registration":
             registration_id = int(args["registration_id"])
             reg_ok, reg_status, reg_data = self._backend_request(
-                "GET", f"/registrations/user/{user_id}"
+                "GET", "/registrations/my-registrations", auth_token=auth_token
             )
             if not reg_ok:
                 return {"error": self._extract_error(reg_data, reg_status)}
@@ -518,9 +531,11 @@ class EventManagementAgent:
 
         if tool_name == "update_event":
             event_id = int(args["event_id"])
-            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}")
+            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}", auth_token=auth_token)
             if not ok:
                 return {"error": self._extract_error(ev_data, status)}
+            if ev_data.get("createdBy") != user_id:
+                return {"error": "You are not authorized to update an event created by another user."}
 
             new_name = (args.get("event_name") or "").strip() or ev_data.get("eventName")
             new_desc = (args.get("description") or "").strip() or ev_data.get("description")
@@ -556,9 +571,11 @@ class EventManagementAgent:
 
         if tool_name == "delete_event":
             event_id = int(args["event_id"])
-            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}")
+            ok, status, ev_data = self._backend_request("GET", f"/events/{event_id}", auth_token=auth_token)
             if not ok:
                 return {"error": self._extract_error(ev_data, status)}
+            if ev_data.get("createdBy") != user_id:
+                return {"error": "You are not authorized to delete an event created by another user."}
 
             action = self._stage_pending_action(
                 user_id=user_id,
@@ -611,6 +628,7 @@ class EventManagementAgent:
         action_id: str,
         decision: str,
         user_id: int,
+        auth_token: str = "",
     ) -> Dict[str, Any]:
         self._cleanup_expired_actions()
         pending = self.pending_actions.get(action_id)
@@ -641,7 +659,8 @@ class EventManagementAgent:
             ok, status, data = self._backend_request(
                 "POST",
                 "/registrations",
-                json_body={"userId": user_id, "eventId": event_id},
+                json_body={"eventId": event_id},
+                auth_token=auth_token,
             )
             if not ok:
                 msg = self._extract_error(data, status)
@@ -671,6 +690,7 @@ class EventManagementAgent:
             ok, status, data = self._backend_request(
                 "PUT",
                 f"/registrations/{registration_id}/cancel",
+                auth_token=auth_token,
             )
             if not ok:
                 msg = self._extract_error(data, status)
@@ -702,7 +722,9 @@ class EventManagementAgent:
                 "eventDate": pending.arguments["eventDate"],
                 "capacity": pending.arguments["capacity"],
             }
-            ok, status, data = self._backend_request("PUT", f"/events/{event_id}", json_body=payload)
+            ok, status, data = self._backend_request(
+                "PUT", f"/events/{event_id}", json_body=payload, auth_token=auth_token
+            )
             if not ok:
                 msg = self._extract_error(data, status)
                 return {
@@ -724,7 +746,9 @@ class EventManagementAgent:
 
         if pending.tool_name == "delete_event":
             event_id = pending.arguments["event_id"]
-            ok, status, data = self._backend_request("DELETE", f"/events/{event_id}")
+            ok, status, data = self._backend_request(
+                "DELETE", f"/events/{event_id}", auth_token=auth_token
+            )
             if not ok:
                 msg = self._extract_error(data, status)
                 return {
@@ -752,6 +776,7 @@ class EventManagementAgent:
         user_id: int,
         user_name: str = "",
         user_email: str = "",
+        auth_token: str = "",
         history: Optional[List[Dict[str, str]]] = None,
         pending_action_id: Optional[str] = None,
     ) -> Dict[str, Any]:
@@ -762,9 +787,9 @@ class EventManagementAgent:
         # Support conversational confirmation/cancellation when a pendingActionId is active
         if pending_action_id and pending_action_id in self.pending_actions:
             if AFFIRMATIVE_RE.match(cleaned):
-                return self.confirm_action(pending_action_id, "confirm", user_id)
+                return self.confirm_action(pending_action_id, "confirm", user_id, auth_token=auth_token)
             if NEGATIVE_RE.match(cleaned):
-                return self.confirm_action(pending_action_id, "cancel", user_id)
+                return self.confirm_action(pending_action_id, "cancel", user_id, auth_token=auth_token)
 
         client = self._get_genai_client()
         tools = [types.Tool(function_declarations=self._build_tool_declarations())]
@@ -847,6 +872,7 @@ class EventManagementAgent:
                     tool_name=tool_name,
                     args=tool_args,
                     user_id=user_id,
+                    auth_token=auth_token,
                     cited_pages=cited_pages,
                     pending_holder=pending_holder,
                 )

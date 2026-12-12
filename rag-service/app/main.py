@@ -58,6 +58,7 @@ class AgentChatRequest(BaseModel):
     userId: int = Field(..., ge=1, description="Authenticated user ID")
     userName: Optional[str] = ""
     userEmail: Optional[str] = ""
+    authToken: Optional[str] = ""
     history: Optional[List[ChatMessage]] = None
     pendingActionId: Optional[str] = None
 
@@ -82,6 +83,7 @@ class AgentConfirmRequest(BaseModel):
     actionId: str = Field(..., min_length=1)
     decision: str = Field(..., min_length=1)
     userId: int = Field(..., ge=1)
+    authToken: Optional[str] = ""
 
 
 class AgentConfirmResponse(BaseModel):
@@ -196,6 +198,7 @@ def agent_chat(payload: AgentChatRequest):
             user_id=payload.userId,
             user_name=payload.userName or "",
             user_email=payload.userEmail or "",
+            auth_token=payload.authToken or "",
             history=history_dicts,
             pending_action_id=payload.pendingActionId,
         )
@@ -217,6 +220,7 @@ def agent_confirm(payload: AgentConfirmRequest):
             action_id=payload.actionId,
             decision=payload.decision,
             user_id=payload.userId,
+            auth_token=payload.authToken or "",
         )
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc

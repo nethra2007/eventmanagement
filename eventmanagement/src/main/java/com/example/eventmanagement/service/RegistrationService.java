@@ -4,6 +4,8 @@ import com.example.eventmanagement.dto.UserRegistrationResponse;
 import com.example.eventmanagement.entity.Event;
 import com.example.eventmanagement.entity.Registration;
 import com.example.eventmanagement.entity.User;
+import com.example.eventmanagement.exception.ForbiddenException;
+import com.example.eventmanagement.exception.ResourceNotFoundException;
 import com.example.eventmanagement.repository.EventRepository;
 import com.example.eventmanagement.repository.RegistrationRepository;
 import com.example.eventmanagement.repository.UserRepository;
@@ -29,23 +31,25 @@ public class RegistrationService {
         this.eventRepository = eventRepository;
     }
 
-    // Register User for Event
-    public Registration registerUser(Registration registration) {
-        if (registration == null || registration.getUserId() == null || registration.getEventId() == null) {
-            throw new IllegalArgumentException("User ID and Event ID are required");
+    // Register Authenticated User for Event
+    public Registration registerUser(Registration registration, Long authenticatedUserId) {
+        if (registration == null || registration.getEventId() == null) {
+            throw new IllegalArgumentException("Event ID is required");
+        }
+        if (registration.getUserId() != null && !registration.getUserId().equals(authenticatedUserId)) {
+            throw new ForbiddenException("You cannot register on behalf of another user");
         }
 
-        Long userId = registration.getUserId();
         Long eventId = registration.getEventId();
 
-        userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        userRepository.findById(authenticatedUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         Event event = eventRepository.findById(eventId)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
 
         // Check duplicate registration
-        if (registrationRepository.existsByUserIdAndEventIdAndStatus(userId, eventId, "ACTIVE")) {
+        if (registrationRepository.existsByUserIdAndEventIdAndStatus(authenticatedUserId, eventId, "ACTIVE")) {
             throw new IllegalArgumentException("User already registered for this event");
         }
 
@@ -56,17 +60,21 @@ public class RegistrationService {
         }
 
         Registration newRegistration = new Registration();
-        newRegistration.setUserId(userId);
+        newRegistration.setUserId(authenticatedUserId);
         newRegistration.setEventId(eventId);
         newRegistration.setStatus("ACTIVE");
 
         return registrationRepository.save(newRegistration);
     }
 
-    // Cancel Registration
-    public Registration cancelRegistration(Long id) {
+    // Cancel Registration (only owner of registration allowed)
+    public Registration cancelRegistration(Long id, Long authenticatedUserId) {
         Registration registration = registrationRepository.findById(id)
-                .orElseThrow(() -> new IllegalArgumentException("Registration not found"));
+                .orElseThrow(() -> new ResourceNotFoundException("Registration not found"));
+
+        if (registration.getUserId() == null || !registration.getUserId().equals(authenticatedUserId)) {
+            throw new ForbiddenException("You can only cancel your own registrations");
+        }
 
         if ("CANCELLED".equals(registration.getStatus())) {
             throw new IllegalArgumentException("Registration already cancelled");
@@ -77,10 +85,14 @@ public class RegistrationService {
         return registrationRepository.save(registration);
     }
 
-    // Get Event Participants
-    public List<User> getEventParticipants(Long eventId) {
-        eventRepository.findById(eventId)
-                .orElseThrow(() -> new IllegalArgumentException("Event not found"));
+    // Get Event Participants (only event creator allowed)
+    public List<User> getEventParticipants(Long eventId, Long authenticatedUserId) {
+        Event event = eventRepository.findById(eventId)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+
+        if (event.getCreatedBy() == null || !event.getCreatedBy().equals(authenticatedUserId)) {
+            throw new ForbiddenException("Only the event creator can view participants for this event");
+        }
 
         List<Registration> activeRegistrations =
                 registrationRepository.findByEventIdAndStatus(eventId, "ACTIVE");
@@ -97,12 +109,12 @@ public class RegistrationService {
         return participants;
     }
 
-    // Get Registrations for a Specific User
-    public List<UserRegistrationResponse> getUserRegistrations(Long userId) {
-        userRepository.findById(userId)
-                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+    // Get Registrations for Authenticated User
+    public List<UserRegistrationResponse> getMyRegistrations(Long authenticatedUserId) {
+        userRepository.findById(authenticatedUserId)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
-        List<Registration> registrations = registrationRepository.findByUserIdOrderByIdDesc(userId);
+        List<Registration> registrations = registrationRepository.findByUserIdOrderByIdDesc(authenticatedUserId);
         List<UserRegistrationResponse> responses = new ArrayList<>();
 
         for (Registration reg : registrations) {
@@ -123,5 +135,13 @@ public class RegistrationService {
         }
 
         return responses;
+    }
+
+    // Get Registrations for a Specific User ID (enforces self-only access)
+    public List<UserRegistrationResponse> getUserRegistrations(Long targetUserId, Long authenticatedUserId) {
+        if (!targetUserId.equals(authenticatedUserId)) {
+            throw new ForbiddenException("You can only view your own registrations");
+        }
+        return getMyRegistrations(authenticatedUserId);
     }
 }

@@ -19,12 +19,12 @@ function ManageEvents() {
     const getEvents = async () => {
         setLoading(true);
         try {
-            const res = await api.get('/events');
+            const res = await api.get('/events/my-events');
             setEvents(res.data || []);
         } catch (err) {
             setFeedback({
                 type: 'error',
-                text: extractErrorMessage(err, 'Unable to fetch events.'),
+                text: extractErrorMessage(err, 'Unable to fetch your events.'),
             });
         } finally {
             setLoading(false);
@@ -123,7 +123,7 @@ function ManageEvents() {
                     <div>
                         <h1>Manage Events</h1>
                         <p className="page-subtitle">
-                            Create new events, update event details, or review registered participants.
+                            Create new events, and edit, delete, or view participants for events you created.
                         </p>
                     </div>
                 </section>
@@ -209,16 +209,16 @@ function ManageEvents() {
 
                     <section className="list-panel">
                         <div className="section-heading">
-                            <h2>All Events ({events.length})</h2>
+                            <h2>My Created Events ({events.length})</h2>
                         </div>
 
                         {loading ? (
                             <div className="card empty-state">
-                                <p>Loading events...</p>
+                                <p>Loading your events...</p>
                             </div>
                         ) : events.length === 0 ? (
                             <div className="card empty-state">
-                                <p>No events available yet. Use the form to create your first event.</p>
+                                <p>You haven&apos;t created any events yet. Use the form to create your first event.</p>
                             </div>
                         ) : (
                             <div className="stack-list">

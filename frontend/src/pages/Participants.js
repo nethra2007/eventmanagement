@@ -24,14 +24,14 @@ function Participants() {
         const fetchEvents = async () => {
             setLoadingEvents(true);
             try {
-                const res = await api.get('/events');
+                const res = await api.get('/events/my-events');
                 const list = res.data || [];
                 setEvents(list);
                 if (!id && list.length > 0) {
                     setSelectedEventId(String(list[0].id));
                 }
             } catch (err) {
-                setError(extractErrorMessage(err, 'Unable to load events list.'));
+                setError(extractErrorMessage(err, 'Unable to load your created events list.'));
             } finally {
                 setLoadingEvents(false);
             }
@@ -83,7 +83,7 @@ function Participants() {
                     <div>
                         <h1>Event Participants</h1>
                         <p className="page-subtitle">
-                            View active registered attendees for any event.
+                            View active registered attendees for events you created.
                         </p>
                     </div>
                 </section>
@@ -92,11 +92,11 @@ function Participants() {
 
                 <div className="card selector-card">
                     <div className="form-group">
-                        <label htmlFor="participant-event-select">Select Event</label>
+                        <label htmlFor="participant-event-select">Select Your Event</label>
                         {loadingEvents ? (
-                            <p>Loading events...</p>
+                            <p>Loading your events...</p>
                         ) : events.length === 0 ? (
-                            <p>No events found. Create an event first.</p>
+                            <p>You haven&apos;t created any events yet. Create an event in Manage Events to view its participants.</p>
                         ) : (
                             <select
                                 id="participant-event-select"
@@ -129,9 +129,14 @@ function Participants() {
                         <div className="empty-state">
                             <p>Loading participants...</p>
                         </div>
+                    ) : error ? (
+                        <div className="empty-state">
+                            <h3>Access Restricted</h3>
+                            <p>{error}</p>
+                        </div>
                     ) : !selectedEventId ? (
                         <div className="empty-state">
-                            <p>Select an event above to view its participants.</p>
+                            <p>Select one of your events above to view its participants.</p>
                         </div>
                     ) : participants.length === 0 ? (
                         <div className="empty-state">

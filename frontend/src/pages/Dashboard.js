@@ -19,7 +19,7 @@ function Dashboard() {
         try {
             const [eventsRes, regsRes] = await Promise.all([
                 api.get('/events'),
-                user?.id ? api.get(`/registrations/user/${user.id}`) : Promise.resolve({ data: [] }),
+                user?.id ? api.get('/registrations/my-registrations') : Promise.resolve({ data: [] }),
             ]);
 
             setEvents(eventsRes.data || []);
@@ -55,7 +55,6 @@ function Dashboard() {
 
         try {
             await api.post('/registrations', {
-                userId: user.id,
                 eventId,
             });
 
@@ -169,6 +168,7 @@ function Dashboard() {
                                 onRegister={handleRegister}
                                 isRegistered={activeEventIds.has(event.id)}
                                 registering={registeringId === event.id}
+                                currentUserId={user?.id}
                             />
                         ))}
                     </div>
